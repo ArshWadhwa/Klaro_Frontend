@@ -81,9 +81,18 @@ export const PdfViewerPanel: React.FC<PdfViewerPanelProps> = ({
     return () => observer.disconnect();
   }, []);
 
+  // Use same-origin proxy for Cloudinary URLs so CORS / X-Frame-Options never block prod
+  const resolvedPdfUrl = useMemo(() => {
+    if (!fileUrl) return null;
+    if (fileUrl.startsWith('http://') || fileUrl.startsWith('https://')) {
+      return `/pdf-proxy?url=${encodeURIComponent(fileUrl)}`;
+    }
+    return fileUrl;
+  }, [fileUrl]);
+
   // Load PDF document via pdfjs-dist
   useEffect(() => {
-    if (!fileUrl) {
+    if (!resolvedPdfUrl) {
       setIsLoading(false);
       setLoadError('No document file URL available.');
       return;
@@ -99,10 +108,10 @@ export const PdfViewerPanel: React.FC<PdfViewerPanelProps> = ({
     const loadPdf = async () => {
       try {
         const pdfjsLib = await import('pdfjs-dist');
-        pdfjsLib.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
+        pdfjsLib.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.js';
 
         const loadingTask = pdfjsLib.getDocument({
-          url: fileUrl,
+          url: resolvedPdfUrl,
           withCredentials: false,
         });
 
@@ -147,7 +156,7 @@ export const PdfViewerPanel: React.FC<PdfViewerPanelProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [fileUrl]);
+  }, [resolvedPdfUrl]);
 
   // Render pages onto canvases whenever pdf, containerWidth, or zoom changes
   useEffect(() => {
@@ -425,15 +434,15 @@ export const PdfViewerPanel: React.FC<PdfViewerPanelProps> = ({
             <p className="text-xs">Loading document preview...</p>
           </div>
         ) : loadError ? (
-          fileUrl ? (
+          resolvedPdfUrl ? (
             <div className="flex flex-col h-full gap-2">
               <div className="flex items-center justify-between px-3 py-2 rounded-lg bg-amber-950/30 border border-amber-500/30 text-xs text-amber-200">
                 <span className="flex items-center gap-1.5">
                   <AlertCircle className="h-4 w-4 text-amber-400 shrink-0" />
-                  Using embedded viewer (inline text highlighting unavailable for this source)
+                  Using embedded viewer
                 </span>
                 <a
-                  href={fileUrl}
+                  href={fileUrl || resolvedPdfUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="text-blue-400 hover:underline shrink-0 ml-2"
@@ -442,7 +451,7 @@ export const PdfViewerPanel: React.FC<PdfViewerPanelProps> = ({
                 </a>
               </div>
               <iframe
-                src={fileUrl}
+                src={resolvedPdfUrl}
                 title={fileName}
                 className="w-full flex-1 min-h-[500px] rounded-lg border border-[#1f1f23] bg-white"
               />
