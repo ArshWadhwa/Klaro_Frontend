@@ -64,10 +64,16 @@ export const documentsApi = {
    * Chat with document (normal or AI mode)
    * POST /documents/{documentId}/chat
    */
-  chatWithDocument: async (documentId: number, message: string, aiMode: boolean = false): Promise<any> => {
+  chatWithDocument: async (
+    documentId: number,
+    message: string,
+    aiMode: boolean = false,
+    studyMode: 'STRICT_NOTES' | 'NOTES_AND_WEB' | 'WEB_ONLY' = 'STRICT_NOTES'
+  ): Promise<any> => {
     const response = await apiClient.post(`/documents/${documentId}/chat`, {
       message,
       aiMode,
+      studyMode,
     });
     return response.data;
   },

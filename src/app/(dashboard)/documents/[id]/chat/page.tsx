@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { useParams, useRouter } from 'next/navigation';
 import {
   Send,
@@ -11,16 +12,16 @@ import {
   Bot,
   Download,
   Trash2,
-  PanelLeftClose,
-  PanelLeftOpen,
-  Menu,
-  X,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import { documentsApi } from '@/lib/api/documents.api';
 import { useAuthStore } from '@/lib/stores/authStore';
 import { useSidebarStore } from '@/lib/stores/sidebarStore';
 import { MessageContent } from '@/components/chat/MessageContent';
+import { PdfViewerPanel } from '@/components/documents/PdfViewerPanel';
 import { useDocumentChat } from '@/hooks/useDocumentChat';
+import { StudyMode } from '@/types/chat.types';
 import toast from 'react-hot-toast';
 
 export default function DocumentChatPage() {
@@ -28,15 +29,28 @@ export default function DocumentChatPage() {
   const router = useRouter();
   const documentId = Number(params.id);
   const { user } = useAuthStore();
-  const { isCollapsed, toggleSidebar, expandSidebar } = useSidebarStore();
+  const { expandSidebar } = useSidebarStore();
 
   const [document, setDocument] = useState<any>(null);
   const [allDocuments, setAllDocuments] = useState<any[]>([]);
   const [inputMessage, setInputMessage] = useState('');
   const [isAiMode, setIsAiMode] = useState(false);
+  const [studyMode, setStudyMode] = useState<StudyMode>('STRICT_NOTES');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isFetchingDoc, setIsFetchingDoc] = useState(true);
-  const [showDocsMobile, setShowDocsMobile] = useState(false);
+  const [headerSlotEl, setHeaderSlotEl] = useState<HTMLElement | null>(null);
+
+  // Document viewer state
+  const [showDocViewer, setShowDocViewer] = useState(true);
+  const [mobileView, setMobileView] = useState<'chat' | 'doc'>('chat');
+  const [targetPage, setTargetPage] = useState<number | null>(null);
+  const [targetPageTrigger, setTargetPageTrigger] = useState<number>(0);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      setHeaderSlotEl(window.document.getElementById('dashboard-header-slot'));
+    }
+  }, []);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
@@ -45,6 +59,7 @@ export default function DocumentChatPage() {
     messages,
     sendMessage,
     isAiThinking,
+    thinkingMode,
     isStreaming,
     streamingChunk,
     isConnected,
@@ -58,6 +73,13 @@ export default function DocumentChatPage() {
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, streamingChunk, isStreaming, isAiThinking]);
+
+  const handleJumpToPage = (pageNum: number) => {
+    setTargetPage(pageNum);
+    setTargetPageTrigger((n) => n + 1);
+    setShowDocViewer(true);
+    setMobileView('doc');
+  };
 
   useEffect(() => {
     fetchAllDocuments();
@@ -157,8 +179,10 @@ export default function DocumentChatPage() {
 
     try {
       setIsSubmitting(true);
-      console.log(`🚀 Sending message with AI mode: ${wasAiMode}`, { message: messageToSend });
-      sendMessage(messageToSend, wasAiMode);
+      console.log(`🚀 Sending message with AI mode: ${wasAiMode}, studyMode: ${studyMode}`, {
+        message: messageToSend,
+      });
+      sendMessage(messageToSend, wasAiMode, studyMode);
     } catch (error) {
       console.error('Error sending message:', error);
       toast.error('Failed to send message');
@@ -176,166 +200,142 @@ export default function DocumentChatPage() {
     );
   }
 
-  return (
-    <div className="flex h-[calc(100vh-120px)] gap-0 -mx-6 -my-6 relative overflow-hidden">
-      {/* Backdrop for Mobile Documents Sidebar */}
-      {showDocsMobile && (
+  const topBarControls = (
+    <div className="flex items-center justify-between gap-2 w-full min-w-0">
+      {/* Left: Live Status + Document Pills */}
+      <div className="flex items-center gap-2 min-w-0 flex-1">
         <div
-          className="fixed inset-0 bg-black/60 z-40 md:hidden animate-fade-in"
-          onClick={() => setShowDocsMobile(false)}
-        />
-      )}
-
-      {/* Left Sidebar - Documents List */}
-      <div
-        className={`fixed inset-y-0 left-0 z-50 w-72 bg-[#0d0d0f] border-r border-[#1f1f23] flex flex-col transition-transform duration-300 transform md:translate-x-0 md:relative md:w-80 md:flex ${showDocsMobile ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
+          className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium border shrink-0 ${
+            isConnected
+              ? 'bg-emerald-950/40 text-emerald-400 border-emerald-800/60'
+              : isConnecting
+                ? 'bg-amber-950/40 text-amber-400 border-amber-800/60'
+                : 'bg-red-950/40 text-red-400 border-red-800/60'
           }`}
-      >
-        {/* Header */}
-        <div className="p-6 border-b border-[#1f1f23] flex items-center justify-between">
-          <div>
-            <h2 className="text-lg font-bold text-white">Documents</h2>
-            <p className="text-xs text-gray-500 mt-2">
-              Upload documents from project pages
-            </p>
-          </div>
-          <button
-            onClick={() => setShowDocsMobile(false)}
-            className="md:hidden p-2 hover:bg-[#1a1a1d] rounded-lg text-gray-400"
-          >
-            <X className="h-5 w-5" />
-          </button>
+        >
+          <span
+            className={`w-1.5 h-1.5 rounded-full ${
+              isConnected
+                ? 'bg-emerald-400 animate-pulse'
+                : isConnecting
+                  ? 'bg-amber-400 animate-pulse'
+                  : 'bg-red-400'
+            }`}
+          />
+          <span className="hidden sm:inline">
+            {isConnected ? 'Live' : isConnecting ? 'Connecting' : 'Reconnecting'}
+          </span>
         </div>
 
-        {/* Documents List */}
-        <div className="flex-1 overflow-y-auto px-4 py-4 md:px-6 md:py-6 space-y-3">
+        {/* Document Switcher Pills right inside the Dashboard Header */}
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar min-w-0">
           {allDocuments.map((doc) => (
             <div
               key={doc.id}
-              onClick={() => {
-                router.push(`/documents/${doc.id}/chat`);
-                setShowDocsMobile(false);
-              }}
-              className={`p-3.5 rounded-xl cursor-pointer transition-all ${doc.id === documentId
-                ? 'bg-[#2a3f5f] border-2 border-blue-500 shadow-md shadow-blue-500/10'
-                : 'bg-[#18181c] border border-[#2a2a2f] hover:border-[#3a3a42] hover:bg-[#202026]'
-                }`}
+              onClick={() => router.push(`/documents/${doc.id}/chat`)}
+              className={`group flex items-center gap-1.5 px-2.5 py-1 rounded-lg cursor-pointer transition-all shrink-0 ${
+                doc.id === documentId
+                  ? 'bg-[#2a3f5f] border border-blue-500 text-white'
+                  : 'bg-[#18181c] border border-[#2a2a2f] text-gray-300 hover:border-[#3a3a42] hover:bg-[#202026]'
+              }`}
+              title={doc.fileName}
             >
-              <div className="flex items-center justify-between mb-1.5">
-                <h3 className="font-medium text-white text-sm truncate flex-1">
-                  {doc.fileName}
-                </h3>
-                <div className="flex items-center gap-1 ml-2">
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleDownloadDocument(doc.id, doc.fileName);
-                    }}
-                    title="Download document"
-                    className="p-1.5 hover:bg-[#2e2e36] rounded transition-colors"
-                  >
-                    <Download className="h-3.5 w-3.5 text-gray-400 hover:text-white" />
-                  </button>
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleDeleteDocument(doc.id);
-                    }}
-                    title="Delete document"
-                    className="p-1.5 hover:bg-red-500/20 rounded transition-colors"
-                  >
-                    <Trash2 className="h-3.5 w-3.5 text-gray-400 hover:text-red-400" />
-                  </button>
-                </div>
-              </div>
-              <p className="text-[11px] text-gray-400">
-                {new Date(doc.uploadedAt).toLocaleDateString()}
-              </p>
+              <FileText className="h-3 w-3 text-blue-400 shrink-0" />
+              <span className="text-xs font-medium truncate max-w-[120px] md:max-w-[160px]">
+                {doc.fileName}
+              </span>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleDownloadDocument(doc.id, doc.fileName);
+                }}
+                title="Download"
+                className="p-0.5 hover:bg-white/10 rounded transition-colors hidden sm:inline-flex"
+              >
+                <Download className="h-3 w-3 text-gray-400 hover:text-white" />
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleDeleteDocument(doc.id);
+                }}
+                title="Delete"
+                className="p-0.5 hover:bg-red-500/20 rounded transition-colors hidden sm:inline-flex"
+              >
+                <Trash2 className="h-3 w-3 text-gray-400 hover:text-red-400" />
+              </button>
             </div>
           ))}
-
-          {allDocuments.length === 0 && (
-            <div className="text-center py-12">
-              <FileText className="h-12 w-12 text-gray-600 mx-auto mb-3" />
-              <p className="text-gray-400 text-sm">No documents yet</p>
-            </div>
-          )}
         </div>
       </div>
 
-      {/* Right Side - Chat Interface */}
-      <div className="flex-1 flex flex-col bg-[#0d0d0f] min-w-0">
-        {/* Chat Header */}
-        <div className="px-4 py-4 md:px-8 md:py-5 border-b border-[#1f1f23] bg-[#0d0d0f]/80 backdrop-blur-sm">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center flex-1 min-w-0">
-              {/* Main Sidebar Toggle Button (Desktop Only) */}
-              <button
-                onClick={toggleSidebar}
-                className="hidden lg:flex mr-4 p-2 bg-[#131316] border border-[#1f1f23] rounded-lg hover:bg-[#1a1a1d] text-gray-400 hover:text-white transition-colors items-center shrink-0"
-                title={isCollapsed ? 'Show sidebar' : 'Hide sidebar'}
-              >
-                {isCollapsed ? (
-                  <PanelLeftOpen className="h-4 w-4" />
-                ) : (
-                  <PanelLeftClose className="h-4 w-4" />
-                )}
-              </button>
-
-              {/* Documents toggle for mobile */}
-              <button
-                onClick={() => setShowDocsMobile(true)}
-                className="md:hidden mr-3 p-2 bg-[#131316] border border-[#1f1f23] rounded-lg hover:bg-[#1a1a1d] text-gray-400 hover:text-white transition-colors flex items-center gap-1.5 shrink-0"
-              >
-                <Menu className="h-4 w-4" />
-                <span className="text-xs font-semibold">Docs</span>
-              </button>
-
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-3">
-                  <h1 className="text-lg md:text-xl font-bold text-white truncate">
-                    Document Chat
-                  </h1>
-
-                  {/* STOMP WebSocket Status Badge */}
-                  <div
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium border ${isConnected
-                      ? 'bg-emerald-950/40 text-emerald-400 border-emerald-800/60'
-                      : isConnecting
-                        ? 'bg-amber-950/40 text-amber-400 border-amber-800/60'
-                        : 'bg-red-950/40 text-red-400 border-red-800/60'
-                      }`}
-                  >
-                    <span
-                      className={`w-1.5 h-1.5 rounded-full ${isConnected
-                        ? 'bg-emerald-400 animate-pulse'
-                        : isConnecting
-                          ? 'bg-amber-400 animate-pulse'
-                          : 'bg-red-400'
-                        }`}
-                    />
-                    <span>
-                      {isConnected
-                        ? 'Live'
-                        : isConnecting
-                          ? 'Connecting...'
-                          : 'Reconnecting...'}
-                    </span>
-                  </div>
-                </div>
-
-                {document && (
-                  <p className="text-xs md:text-sm text-gray-400 truncate mt-1">
-                    <span className="text-white font-medium">{document.fileName}</span>
-                    {document.projectName && (
-                      <span className="text-gray-500"> • {document.projectName}</span>
-                    )}
-                  </p>
-                )}
-              </div>
-            </div>
-          </div>
+      {/* Right: Mobile Doc/Chat Switcher + Desktop Show/Hide Doc */}
+      <div className="flex items-center gap-2 shrink-0">
+        <div className="flex lg:hidden rounded-lg bg-[#131316] border border-[#1f1f23] p-0.5">
+          <button
+            type="button"
+            onClick={() => setMobileView('chat')}
+            className={`px-2 py-1 rounded text-[11px] font-medium transition-colors ${
+              mobileView === 'chat' ? 'bg-blue-600 text-white' : 'text-gray-400 hover:text-white'
+            }`}
+          >
+            Chat
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShowDocViewer(true);
+              setMobileView('doc');
+            }}
+            className={`px-2 py-1 rounded text-[11px] font-medium transition-colors ${
+              mobileView === 'doc' ? 'bg-blue-600 text-white' : 'text-gray-400 hover:text-white'
+            }`}
+          >
+            Doc
+          </button>
         </div>
+
+        <button
+          type="button"
+          onClick={() => setShowDocViewer((prev) => !prev)}
+          className={`hidden lg:flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-medium transition-colors ${
+            showDocViewer
+              ? 'bg-blue-500/15 border-blue-500/40 text-blue-300 hover:bg-blue-500/25'
+              : 'bg-[#131316] border-[#1f1f23] text-gray-400 hover:text-white hover:bg-[#1a1a1d]'
+          }`}
+          title={showDocViewer ? 'Hide document preview' : 'Show document preview'}
+        >
+          {showDocViewer ? (
+            <>
+              <EyeOff className="h-3.5 w-3.5" />
+              <span>Hide Doc</span>
+            </>
+          ) : (
+            <>
+              <Eye className="h-3.5 w-3.5" />
+              <span>Show Doc</span>
+            </>
+          )}
+        </button>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="flex flex-col h-[calc(100vh-56px)] gap-0 -mx-6 -my-6 relative overflow-hidden">
+      {/* Portal Document Pills & Controls into the top Dashboard header */}
+      {headerSlotEl && createPortal(topBarControls, headerSlotEl)}
+
+      {/* Main Split Workspace: Spacious Chat on Left/Mid + Opened Document on Right */}
+      <div className="flex flex-1 min-h-0 overflow-hidden">
+        {/* Left / Middle - Chat Interface */}
+        <div
+          className={`${
+            mobileView === 'doc' ? 'hidden lg:flex' : 'flex'
+          } flex-1 flex-col bg-[#0d0d0f] min-w-0`}
+        >
 
         {/* Messages Area */}
         <div className="flex-1 overflow-y-auto px-4 py-4 md:px-8 md:py-6 space-y-4">
@@ -454,7 +454,10 @@ export default function DocumentChatPage() {
                       }`}
                   >
                     <div className="text-white text-sm leading-relaxed">
-                      <MessageContent content={message.message || message.content} />
+                      <MessageContent
+                        content={message.message || message.content}
+                        onCitePage={handleJumpToPage}
+                      />
                     </div>
                     <p
                       className={`text-[10px] mt-2 ${isAiMessage
@@ -477,25 +480,34 @@ export default function DocumentChatPage() {
             })
           )}
 
-          {/* AI Thinking & Vector Search Indicator */}
+          {/* AI Thinking & Vector/Web Search Indicator */}
           {isAiThinking && !isStreaming && (
             <div className="flex flex-col items-start animate-fade-in">
               <div className="flex items-center gap-2 mb-2">
-                <div className="h-5 w-5 bg-gradient-to-br from-indigo-500 to-blue-500 rounded-full flex items-center justify-center flex-shrink-0 shadow-md shadow-indigo-500/20">
+                <div className="h-5 w-5 bg-gradient-to-br from-blue-500 to-cyan-500 rounded-full flex items-center justify-center flex-shrink-0 shadow-md shadow-blue-500/20">
                   <Bot className="h-3 w-3 text-white" />
                 </div>
                 <span className="text-xs font-semibold text-gray-300">AI Assistant</span>
-                <span className="text-[10px] px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 font-medium animate-pulse border border-indigo-500/30">
-                  Searching document & thinking...
+                <span className="text-[10px] px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-300 font-medium animate-pulse border border-blue-500/30">
+                  {thinkingMode === 'NOTES_AND_WEB'
+                    ? 'Searching notes & live web...'
+                    : thinkingMode === 'WEB_ONLY'
+                      ? 'Searching the web...'
+                      : 'Searching your notes...'}
                 </span>
               </div>
-              <div className="rounded-lg px-4 py-3 bg-[#16161b] border border-indigo-500/30 rounded-tl-none flex items-center gap-3 shadow-lg shadow-indigo-500/5">
-                {/* <Sparkles className="w-4 h-4 text-indigo-400 animate-spin" /> */}
-                <span className="text-xs text-gray-300 font-medium">Klaro AI is searching document & thinking...</span>
+              <div className="rounded-lg px-4 py-3 bg-[#16161b] border border-blue-500/30 rounded-tl-none flex items-center gap-3 shadow-lg shadow-blue-500/5">
+                <span className="text-xs text-gray-300 font-medium">
+                  {thinkingMode === 'NOTES_AND_WEB'
+                    ? 'Searching notes & live web...'
+                    : thinkingMode === 'WEB_ONLY'
+                      ? 'Searching the web...'
+                      : 'Searching your notes...'}
+                </span>
                 <span className="flex items-center gap-1 ml-1">
-                  <span className="w-1.5 h-1.5 bg-indigo-400 rounded-full animate-bounce [animation-delay:-0.3s]" />
-                  <span className="w-1.5 h-1.5 bg-indigo-400 rounded-full animate-bounce [animation-delay:-0.15s]" />
-                  <span className="w-1.5 h-1.5 bg-indigo-400 rounded-full animate-bounce" />
+                  <span className="w-1.5 h-1.5 bg-blue-400 rounded-full animate-bounce [animation-delay:-0.3s]" />
+                  <span className="w-1.5 h-1.5 bg-blue-400 rounded-full animate-bounce [animation-delay:-0.15s]" />
+                  <span className="w-1.5 h-1.5 bg-blue-400 rounded-full animate-bounce" />
                 </span>
               </div>
             </div>
@@ -543,25 +555,39 @@ export default function DocumentChatPage() {
         </div>
 
         {/* Input Area */}
-        <div className="border-t border-[#1f1f23] px-4 py-4 md:px-8 md:py-6 bg-[#0d0d0f]">
-          {isAiMode && (
-            <div className="mb-4 px-4 py-3 bg-[#1a1a1f] border border-blue-500/50 rounded-lg flex items-center gap-3 animate-fade-in">
-              {/* <Sparkles className="h-5 w-5 text-blue-400 shrink-0" /> */}
-              <div className="flex-1">
-                <p className="text-sm font-semibold text-white">AI Mode Active</p>
-                <p className="text-xs text-gray-400">
-                  Your question will query this document with RAG and stream the AI answer live
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsAiMode(false)}
-                className="text-xs text-gray-400 hover:text-white transition-colors font-medium px-2 py-1 hover:bg-[#2a2a2f] rounded"
-              >
-                Disable AI Mode
-              </button>
+        <div className="border-t border-[#1f1f23] px-4 py-3 md:px-6 md:py-3.5 bg-[#0d0d0f]">
+          {/* Study Mode 3-Pill Selector */}
+          <div className="flex items-center justify-between gap-2 mb-2.5">
+            <div className="flex items-center gap-1.5 text-xs">
+              {(
+                [
+                  { id: 'STRICT_NOTES', label: 'Notes Only' },
+                  { id: 'NOTES_AND_WEB', label: 'Notes + Web' },
+                  { id: 'WEB_ONLY', label: 'Web Only' },
+                ] as { id: StudyMode; label: string }[]
+              ).map((mode) => (
+                <button
+                  key={mode.id}
+                  type="button"
+                  onClick={() => setStudyMode(mode.id)}
+                  className={`px-2.5 py-1 rounded-full border transition ${
+                    studyMode === mode.id
+                      ? 'bg-blue-600 text-white border-blue-500 shadow-sm shadow-blue-500/20'
+                      : 'bg-transparent text-zinc-400 border-zinc-700 hover:border-zinc-500 hover:text-zinc-200'
+                  }`}
+                >
+                  {mode.label}
+                </button>
+              ))}
             </div>
-          )}
+            <span className="hidden sm:inline text-[11px] text-gray-500">
+              {studyMode === 'STRICT_NOTES'
+                ? 'Answers grounded strictly in this document'
+                : studyMode === 'NOTES_AND_WEB'
+                  ? 'Combines document notes with live web sources'
+                  : 'Searches live web sources'}
+            </span>
+          </div>
 
           <form onSubmit={handleSendMessage} className="flex gap-2 md:gap-3">
             <input
@@ -612,6 +638,23 @@ export default function DocumentChatPage() {
             </button>
           </form>
         </div>
+      </div>
+
+      {/* Right End - Opened Document Viewer (Desktop split-pane, Mobile tab) */}
+      {showDocViewer && (
+        <div
+          className={`${
+            mobileView === 'doc' ? 'flex' : 'hidden'
+          } lg:flex w-full lg:w-[40%] xl:w-[42%] h-full flex-col shrink-0`}
+        >
+          <PdfViewerPanel
+            fileUrl={document?.fileUrl}
+            fileName={document?.fileName}
+            targetPage={targetPage}
+            targetPageTrigger={targetPageTrigger}
+          />
+        </div>
+      )}
       </div>
     </div>
   );

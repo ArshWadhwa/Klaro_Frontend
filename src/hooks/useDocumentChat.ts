@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useCallback } from "react";
 import { Client, IMessage, StompHeaders } from "@stomp/stompjs";
 import { useAuthStore } from "@/lib/stores/authStore";
 import { STORAGE_KEYS } from "@/config/constants";
-import { ChatMessage, WebSocketMessagePayload } from "@/types/chat.types";
+import { ChatMessage, StudyMode, WebSocketMessagePayload } from "@/types/chat.types";
 import toast from "react-hot-toast";
 
 export function useDocumentChat(
@@ -27,6 +27,7 @@ export function useDocumentChat(
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isAiThinking, setIsAiThinking] = useState<boolean>(false);
+  const [thinkingMode, setThinkingMode] = useState<StudyMode>("STRICT_NOTES");
   const [isStreaming, setIsStreaming] = useState<boolean>(false);
   const [streamingChunk, setStreamingChunk] = useState<string>("");
   const [isConnected, setIsConnected] = useState<boolean>(false);
@@ -117,6 +118,9 @@ export function useDocumentChat(
             if (msgType === "TYPING") {
               // Server started RAG search & LLM generation
               setIsAiThinking(true);
+              if (payload.studyMode) {
+                setThinkingMode(payload.studyMode);
+              }
             } else if (msgType === "CHUNK") {
               // Live AI token streaming chunk arrived -> switch thinking to streaming
               setIsAiThinking(false);
@@ -211,7 +215,7 @@ export function useDocumentChat(
 
   // 3. Send message helper (Optimistically sets isAiThinking when AI mode is active)
   const sendMessage = useCallback(
-    (text: string, isAiMode: boolean = false) => {
+    (text: string, isAiMode: boolean = false, studyMode: StudyMode = "STRICT_NOTES") => {
       const trimmed = text.trim();
       if (!trimmed) return;
 
@@ -222,12 +226,14 @@ export function useDocumentChat(
       }
 
       if (isAiMode) {
+        setThinkingMode(studyMode);
         setIsAiThinking(true);
       }
 
       const payload = {
         message: trimmed,
         aiMode: Boolean(isAiMode),
+        studyMode,
       };
 
       console.log(`📤 [STOMP Publish] /app/chat.send/${documentId}:`, payload);
@@ -244,6 +250,7 @@ export function useDocumentChat(
     messages,
     sendMessage,
     isAiThinking,
+    thinkingMode,
     isStreaming,
     streamingChunk,
     isConnected,

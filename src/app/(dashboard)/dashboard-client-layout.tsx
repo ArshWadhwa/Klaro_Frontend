@@ -14,6 +14,8 @@ import {
   Search,
   ChevronDown,
   Settings,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useSidebarStore } from '@/lib/stores/sidebarStore';
@@ -22,7 +24,7 @@ export default function DashboardClientLayout({ children }: { children: React.Re
   const router = useRouter();
   const pathname = usePathname();
   const { user, isAuthenticated, logout, fetchCurrentUser } = useAuthStore();
-  const { isCollapsed } = useSidebarStore();
+  const { isCollapsed, toggleSidebar } = useSidebarStore();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [isChecking, setIsChecking] = useState(true);
 
@@ -99,7 +101,14 @@ export default function DashboardClientLayout({ children }: { children: React.Re
               placeholder="Search"
               className="bg-transparent text-sm text-gray-300 placeholder-gray-500 outline-none flex-1"
             />
-            <span className="text-xs text-gray-600 bg-[#232326] px-1.5 py-0.5 rounded">/</span>
+            <button
+              type="button"
+              onClick={toggleSidebar}
+              className="hidden lg:flex p-1 bg-[#232326] hover:bg-[#2e2e34] rounded text-gray-400 hover:text-white transition-colors shrink-0"
+              title="Hide sidebar"
+            >
+              <PanelLeftClose className="h-3.5 w-3.5" />
+            </button>
           </div>
         </div>
 
@@ -135,20 +144,36 @@ export default function DashboardClientLayout({ children }: { children: React.Re
       <div className={`${isCollapsed ? '' : 'lg:pl-64'} min-h-screen transition-all duration-200`}>
         {/* Top Header */}
         <header className="sticky top-0 z-30 bg-[#0d0d0f]/80 backdrop-blur-xl border-b border-[#1f1f23]">
-          <div className="flex items-center justify-between px-6 h-14">
-            <div className="flex items-center gap-4">
+          <div className="flex items-center justify-between px-6 h-14 gap-3">
+            <div className="flex items-center gap-3 shrink-0">
               <button
                 onClick={() => setSidebarOpen(!sidebarOpen)}
                 className="lg:hidden p-2 hover:bg-[#1a1a1d] rounded-lg text-gray-400"
               >
                 {sidebarOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
               </button>
-              <h1 className="text-lg font-semibold text-white">
+              {isCollapsed && (
+                <button
+                  type="button"
+                  onClick={toggleSidebar}
+                  className="hidden lg:flex p-1.5 bg-[#131316] border border-[#1f1f23] rounded-lg hover:bg-[#1a1a1d] text-gray-400 hover:text-white transition-colors items-center shrink-0"
+                  title="Show sidebar"
+                >
+                  <PanelLeftOpen className="h-4 w-4" />
+                </button>
+              )}
+              <Link
+                href="/dashboard"
+                className="text-lg font-semibold text-white hover:text-blue-400 transition-colors"
+              >
                 Dashboard
-              </h1>
+              </Link>
             </div>
 
-            <div className="flex items-center gap-2">
+            {/* Dynamic Page Header Slot (used by Document Chat etc.) */}
+            <div id="dashboard-header-slot" className="flex-1 flex items-center min-w-0 overflow-hidden" />
+
+            <div className="flex items-center gap-2 shrink-0">
               {/* User Avatar + Logout */}
               <div className="flex items-center gap-2">
                 <div className="h-8 w-8 rounded-full bg-gradient-to-br from-blue-500 to-purple-500 flex items-center justify-center">

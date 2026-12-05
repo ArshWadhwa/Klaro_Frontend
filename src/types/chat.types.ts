@@ -9,6 +9,8 @@ export interface ChatMessage {
   createdAt?: string;
 }
 
+export type StudyMode = 'STRICT_NOTES' | 'NOTES_AND_WEB' | 'WEB_ONLY';
+
 export type WebSocketMessageType = 'CHUNK' | 'DONE' | 'CHAT' | 'ERROR' | 'TYPING';
 
 export interface WebSocketMessagePayload {
@@ -20,5 +22,6 @@ export interface WebSocketMessagePayload {
   senderName?: string;
   role?: string;
   messageType?: string;
+  studyMode?: StudyMode;
   createdAt?: string;
 }

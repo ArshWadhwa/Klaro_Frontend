@@ -6,9 +6,10 @@ import { useState } from 'react';
 
 interface MessageContentProps {
   content: string;
+  onCitePage?: (page: number) => void;
 }
 
-export const MessageContent: React.FC<MessageContentProps> = ({ content }) => {
+export const MessageContent: React.FC<MessageContentProps> = ({ content, onCitePage }) => {
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const copyToClipboard = (text: string, id: string) => {
@@ -191,22 +192,78 @@ export const MessageContent: React.FC<MessageContentProps> = ({ content }) => {
     });
   };
 
-  // Render links
-  const renderLinks = (text: string) => {
-    return text.split(/(\[([^\]]+)\]\(([^)]+)\))/g).map((part, idx) => {
-      const match = part.match(/\[([^\]]+)\]\(([^)]+)\)/);
-      if (match) {
+  // Render markdown [label](url) links and bare https:// URLs in new tab (recursive)
+  const renderLinks = (node: any, keyPrefix = 'link'): any => {
+    if (Array.isArray(node)) {
+      return node.map((item, i) => renderLinks(item, `${keyPrefix}-${i}`));
+    }
+    if (typeof node !== 'string') return node;
+
+    const pattern = /(\[[^\]]+\]\(https?:\/\/[^)]+\)|https?:\/\/[^\s)>\]]+)/g;
+    const parts = node.split(pattern);
+    if (parts.length === 1) return node;
+
+    return parts.map((part, idx) => {
+      if (!part) return null;
+      const mdMatch = part.match(/^\[([^\]]+)\]\((https?:\/\/[^)]+)\)$/);
+      if (mdMatch) {
         return (
           <a
-            key={idx}
-            href={match[2]}
+            key={`${keyPrefix}-${idx}`}
+            href={mdMatch[2]}
             target="_blank"
             rel="noopener noreferrer"
             className="text-blue-400 hover:text-blue-300 underline inline-flex items-center gap-1 transition-colors"
           >
-            {match[1]}
+            {mdMatch[1]}
             <Link2 className="h-3 w-3 inline flex-shrink-0" />
           </a>
+        );
+      }
+      if (/^https?:\/\//.test(part)) {
+        return (
+          <a
+            key={`${keyPrefix}-${idx}`}
+            href={part}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-blue-400 hover:text-blue-300 underline inline-flex items-center gap-1 transition-colors break-all"
+          >
+            {part}
+            <Link2 className="h-3 w-3 inline flex-shrink-0" />
+          </a>
+        );
+      }
+      return part;
+    });
+  };
+
+  // Render clickable page citation pills like [Page 3], (Page 3), Page 3
+  const renderCitations = (node: any, keyPrefix = 'cite'): any => {
+    if (!onCitePage) return node;
+    if (Array.isArray(node)) {
+      return node.map((item, i) => renderCitations(item, `${keyPrefix}-${i}`));
+    }
+    if (typeof node !== 'string') return node;
+
+    const pattern = /(\[(?:Page|Pg\.?)\s*\d+\]|\((?:Page|Pg\.?)\s*\d+\)|\bPage\s+\d+\b)/gi;
+    const parts = node.split(pattern);
+    if (parts.length === 1) return node;
+
+    return parts.map((part, idx) => {
+      const match = part.match(/^(?:\[|\()?(?:Page|Pg\.?)\s*(\d+)(?:\]|\))?$/i);
+      if (match) {
+        const pageNum = parseInt(match[1], 10);
+        return (
+          <button
+            key={`${keyPrefix}-${idx}`}
+            type="button"
+            onClick={() => onCitePage(pageNum)}
+            title={`Jump to Page ${pageNum} in document`}
+            className="inline-flex items-center gap-1 px-1.5 py-0.5 mx-0.5 rounded bg-blue-500/20 hover:bg-blue-500/35 text-blue-300 hover:text-blue-200 border border-blue-500/30 text-xs font-medium transition-colors align-baseline"
+          >
+            Page {pageNum}
+          </button>
         );
       }
       return part;
@@ -234,10 +291,11 @@ export const MessageContent: React.FC<MessageContentProps> = ({ content }) => {
         content = renderInlineCode(content);
       }
 
-      // Links
-      if (typeof content === 'string') {
-        content = renderLinks(content);
-      }
+      // Links (works on both plain strings and formatted arrays)
+      content = renderLinks(content, `link-line-${idx}`);
+
+      // Clickable Page Citations
+      content = renderCitations(content, `line-${idx}`);
 
       return (
         <div key={idx} className="text-white">
