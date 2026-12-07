@@ -7,6 +7,7 @@ import { Mail, Lock, AlertCircle, Eye, EyeOff } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { authApi } from '@/lib/api/auth.api';
 import { useAuthStore } from '@/lib/stores/authStore';
+import { GoogleLogin } from '@react-oauth/google';
 import toast from 'react-hot-toast';
 
 export default function LoginPage() {
@@ -222,6 +223,56 @@ export default function LoginPage() {
               )}
             </button>
           </form>
+
+          {/* Divider */}
+          <div className="my-5 flex items-center gap-3">
+            <div className="h-px flex-1 bg-zinc-800" />
+            <span className="text-[11px] uppercase tracking-wider text-zinc-500">or</span>
+            <div className="h-px flex-1 bg-zinc-800" />
+          </div>
+
+          {/* Google Sign-In */}
+          <div className="flex justify-center">
+            <GoogleLogin
+              theme="filled_black"
+              size="large"
+              width="384"
+              onSuccess={async (credentialResponse) => {
+                if (!credentialResponse.credential) {
+                  setError('Google sign-in did not return a credential.');
+                  return;
+                }
+                setError('');
+                setLoading(true);
+                try {
+                  const response = await authApi.googleLogin(credentialResponse.credential);
+                  const { accessToken, refreshToken } = response;
+                  if (!accessToken || !refreshToken) {
+                    throw new Error('Invalid authentication response from server');
+                  }
+                  setTokens(accessToken, refreshToken);
+                  const user = await authApi.getCurrentUser();
+                  setUser(user);
+                  toast.success(`Welcome back, ${user.fullName?.split(' ')[0] || 'there'}!`);
+                  router.push('/dashboard');
+                } catch (err: any) {
+                  const msg =
+                    err?.response?.data?.error ||
+                    err?.response?.data?.message ||
+                    err?.message ||
+                    'Google login failed';
+                  setError(msg);
+                  toast.error(msg);
+                } finally {
+                  setLoading(false);
+                }
+              }}
+              onError={() => {
+                setError('Google sign-in failed. Please try again.');
+                toast.error('Google Login Failed');
+              }}
+            />
+          </div>
 
           {/* Sign up link */}
           <div className="mt-6 text-center text-xs text-zinc-400">

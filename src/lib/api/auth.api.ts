@@ -30,6 +30,15 @@ export const authApi = {
   },
 
   /**
+   * Login / Signup with Google ID token
+   * POST /auth/google
+   */
+  googleLogin: async (idToken: string): Promise<AuthResponse> => {
+    const response = await apiClient.post('/auth/google', { idToken });
+    return response.data;
+  },
+
+  /**
    * Refresh access token
    * POST /auth/refresh
    */
